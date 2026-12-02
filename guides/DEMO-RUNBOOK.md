@@ -252,6 +252,60 @@ to two different legacy problems.
 
 ---
 
+## Act 9 — Internal PKI walkthrough in the UI (~8 min) — `enable_pki_tour` (default on)
+
+Vault UI only, no infrastructure. Run it before Act 4 for an audience that hasn't
+seen Vault PKI, or on its own with Act 10 as the "now automate it" follow-on.
+The `pki_tour` output has the names and the exact requests.
+
+1. **Root (`pki_<customer>`) → Overview, then Issuers.** One issuer per mount.
+   Point at the **Generate** menu (rotate root / sign intermediate) — don't run it.
+2. **Intermediate (`pki_int_<customer>`) → Overview.** "This can be signed by your
+   existing root, e.g. a Windows CA, so nothing has to trust anything new."
+3. **Roles.** Every role is the rules an approver checks by hand. Point at
+   `web-servers-example-com` (90 days) and `web-servers-<customer>-local` (30 days).
+4. **Keys.** The issuer's key is listed, not shown: generated in Vault, never exported.
+5. **Generate Certificate** on `web-servers-<customer>-local`: CN
+   `test.<customer>.local`, TTL `8760h`. **Not valid after** is 30 days out. Then CN
+   `test.example.com` on the same role: refused.
+6. **Configuration → Global URLs.** CRL + OCSP addresses baked into every cert.
+   Optional: Certificates tab → open the cert → **Revoke**.
+
+**Land it:** "The rules are enforced on every request, not checked by hand, and a
+person asking for a year gets what policy allows. Now, what if nobody had to ask?"
+→ Act 10.
+
+---
+
+## Act 10 — Certificates that renew themselves (~8 min) — `enable_cert_fleet` (default OFF)
+
+Ported from the DDR auto-renewed certs demo. Apply ~10 min before the call. **Starting
+state matters:** the `fleet-app-<customer>` group must have **no member entities**,
+or the "no certificates" opening is gone. If you rehearsed, remove the entity again.
+
+1. **Open `fleet_app_url`.** Every VM says **NO CERTIFICATE**; the instance ID changes
+   as the page refreshes across VMs. "Agent is running and logged in on every box.
+   Vault just hasn't said they may have a cert."
+2. **Vault UI → Access → `aws_<customer>`.** "These VMs log in with the identity AWS
+   gives them. No password or token on the box. That's secret zero, gone."
+3. **Access → Entities → `fleet-app-<customer>`**, then **Groups →
+   `fleet-app-<customer>`**. The group carries the policy; the entity isn't in it.
+4. **Edit group → Member Entity IDs → add `fleet-app-<customer>` → Save.** Show
+   **Policies → `fleet-app-<customer>`**: issue/sign on one role, nothing else.
+5. **Back to `fleet_app_url`.** Within ~10s each VM shows **VALID**, its own CN, a
+   30-second lifetime, and the "certificates on this VM" count climbing.
+6. **Remove the entity from the group → Save.** Within ~30s each VM goes **EXPIRED**.
+
+**Land it:** "Who can get which certificate is decided in one place, by identity.
+Grant it and every machine looks after itself; take it away and the exposure ends
+on its own."
+
+**If it doesn't appear:** SSM to a VM (`fleet_demo_commands`) → `sudo journalctl -u
+vault-agent -n 30`. A 403 means the group change hasn't landed (or the wrong entity
+was added); a login error means the AWS auth role/IAM role binding is off.
+
+---
+
 ## Teardown
 
 **`terraform destroy` on its own will fail if any dynamic DB lease is still
@@ -301,6 +355,8 @@ step 1 every time — it's a no-op when there's nothing to revoke.
 ## Deliberately NOT in this demo (say so if asked)
 
 - **Namespaces, DR/Performance Replication, Transit, Radar** — POC / deep-dive.
+  (Act 10 deliberately leaves out the DDR's root namespace, KMS-backed root key and
+  control group for the same reason.)
 - **Windows IIS / Tomcat cert-store injection** — same agent, different hook;
   covered in the standalone PKI lifecycle demo if they want the full platform matrix.
   (Act 5 shows the agentless pattern on Linux/nginx; the Windows equivalent is the

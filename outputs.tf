@@ -206,3 +206,52 @@ output "ldap_demo_commands" {
     ./scripts/ldap/verify-rotation.sh ${local.ldap_mount} ${keys(var.ldap_static_roles)[0]}
   EOT
 }
+
+# ── Act 9 — Internal PKI walkthrough (UI) ───────────────────────────────────
+output "pki_tour" {
+  description = "Where to click for the Act 9 walkthrough, and what to type."
+  value       = !local.act9 ? "Act 9 disabled (enable_pki_tour = false)." : <<-EOT
+    Root CA mount:          ${vault_mount.pki_root.path}   (Issuers tab -> Generate menu)
+    Intermediate CA mount:  ${vault_mount.pki_int.path}    (Roles / Keys / Configuration > Global URLs)
+    Walkthrough roles:
+    %{for name, r in local.pki_tour_roles~}
+      ${name}  -> ${join(", ", r.allowed_domains)} (+ subdomains), max ${r.max_ttl}
+    %{endfor~}
+
+    Guardrail moment (UI: Roles > web-servers-${var.customer_name}-local > Generate Certificate):
+      Common name test.${var.customer_name}.local, TTL 8760h  -> issued, but capped at 30 days
+      Common name test.example.com                           -> refused, outside the role's domain
+
+    Same thing from the CLI:
+      vault write ${vault_mount.pki_int.path}/issue/web-servers-${var.customer_name}-local common_name=test.${var.customer_name}.local ttl=8760h
+      vault write ${vault_mount.pki_int.path}/issue/web-servers-${var.customer_name}-local common_name=test.example.com
+  EOT
+}
+
+# ── Act 10 — Self-renewing certificate fleet (optional, default off) ────────
+output "fleet_app_url" {
+  description = "Act 10 status page behind the ALB. Each refresh may land on a different VM. Empty unless enable_cert_fleet."
+  value       = local.act10 ? "http://${aws_lb.fleet[0].dns_name}" : ""
+}
+
+output "fleet_demo_commands" {
+  description = "Grant / revoke the fleet live, and inspect a VM (Act 10)."
+  value       = !local.act10 ? "Act 10 disabled (enable_cert_fleet = false)." : <<-EOT
+    # UI path (the demo): Access > Groups > ${local.fleet_name} > Edit group >
+    #   Member Entity IDs: add / remove "${local.fleet_name}" > Save
+
+    # Same switch from the CLI (JSON on stdin; the group keeps its policy)
+    echo '{"member_entity_ids":["${vault_identity_entity.fleet[0].id}"],"policies":["${vault_policy.fleet[0].name}"]}' | vault write identity/group/name/${local.fleet_name} -   # grant
+    echo '{"member_entity_ids":[],"policies":["${vault_policy.fleet[0].name}"]}' | vault write identity/group/name/${local.fleet_name} -   # revoke
+
+    # What the group grants
+    vault policy read ${vault_policy.fleet[0].name}
+    vault read ${vault_mount.pki_int.path}/roles/${local.fleet_pki_role}
+
+    # On a VM (SSM): find one, then watch the agent
+    aws ec2 describe-instances --region ${var.aws_region} --filters "Name=tag:aws:autoscaling:groupName,Values=${aws_autoscaling_group.fleet[0].name}" "Name=instance-state-name,Values=running" --query "Reservations[].Instances[].InstanceId" --output text
+    aws ssm start-session --region ${var.aws_region} --target <instance-id>
+    sudo journalctl -u vault-agent -n 30 --no-pager
+    openssl x509 -in /opt/fleet-app/tls/tls.crt -noout -subject -serial -enddate
+  EOT
+}

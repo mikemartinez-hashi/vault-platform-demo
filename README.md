@@ -16,6 +16,8 @@ customizable per account with a single `customer_name` variable.
 | 6 | Certs from a **real public CA** *(optional)* | `pki-external-ca` engine — Vault holds the ACME account and fulfills DNS-01 in Route53; same agentless script shape, different trust root |
 | 7 | **SSH** without static keys | SSH secrets engine as a CA — Vault signs a technician's key, the host verifies the cert locally (`enable_ssh_ca`, default on) |
 | 8 | **AD** service-account password rotation *(optional, slow)* | LDAP secrets engine static roles against a Windows domain controller (`enable_ldap`, default **off**, ~15 min bootstrap) |
+| 9 | **Internal PKI walkthrough** (UI only) | Act 4's root→intermediate in the Vault UI: two domain-scoped roles, a 1-year request capped at 30 days, an out-of-domain name refused, CRL/delta CRL + auto-tidy (`enable_pki_tour`, default on, no AWS cost) |
+| 10 | **Certificates that renew themselves** *(optional)* | EC2 Auto Scaling group behind an ALB; each VM runs Vault Agent with **AWS IAM auth (no secret zero)**. Add the app's entity to a Vault group → every VM gets a 30s cert that Agent keeps renewing; remove it → they expire (`enable_cert_fleet`, default **off**) |
 
 ## The `customer_name` knob
 
@@ -51,6 +53,10 @@ ec2-ssh-ca.tf           Act 7 (infra)  — key-less Ubuntu target that trusts th
 vault-ldap.tf           Act 8 (config) — LDAP engine, static roles, consumer/operator policies
 ec2-ldap-ad.tf          Act 8 (infra)  — Windows AD domain controller, EIP, 15-min bootstrap wait
 
+vault-pki-tour.tf       Act 9 (config) — walkthrough roles, CRL auto-rebuild + delta, auto-tidy
+vault-cert-fleet.tf     Act 10 (config) — AWS auth, entity/alias, EMPTY group carrying the PKI policy, fleet role
+ec2-cert-fleet.tf       Act 10 (infra)  — ASG + launch template + ALB, IAM instance profile Vault trusts
+
 ec2-mysql-agent.tf      Act 4 (infra) — Windows MariaDB + Vault Agent
 ec2-web-agentless.tf    Act 5 (infra) — Ubuntu/nginx, cert rotated by a systemd timer
 
@@ -61,6 +67,9 @@ templates/
   agentless/vault-cert-rotate.sh.tpl  the whole agentless mechanism, ~120 lines of bash
   agentless/vault-public-cert.sh.tpl  Act 6 — the ACME order/poll/fetch flow
   agentless/public_ca_bootstrap.sh.tpl Act 6 — second vhost, timer, first order
+  fleet/fleet_userdata.sh.tpl       Act 10 — Ubuntu: Vault Agent + status page, systemd units
+  fleet/agent.hcl.tpl               Act 10 — Vault Agent: AWS IAM auto-auth, cert + key templates
+  fleet/fleet_app.py                Act 10 — stdlib Python page on :8080 showing this VM's cert
 
 .github/workflows/
   vault-inject.yml   push to main / dispatch → GitHub OIDC login, pull KV secret + issue PKI cert, proof in run summary
@@ -279,6 +288,51 @@ egress IP**, or the engine mount fails its connection check. The bootstrap is a
 three-phase, two-reboot script; Terraform waits 900s before configuring Vault, so
 the apply takes ~15+ minutes. Logs (via SSM): `C:\ldap-bootstrap.log` (progress) and `C:\ldap-bootstrap-transcript.log` (full cmdlet output, where a failed promotion shows up). `scripts/ldap/diagnose-host.sh` prints both, plus whether AD and LDAPS are listening.
 Demo shortcut: `insecure_tls = true` skips verifying the DC's self-signed cert.
+
+## Act 9 — internal PKI walkthrough
+
+`enable_pki_tour` (default `true`). Ported from the DDR *Vault - PKI Secrets
+Engine* demo, but built on **Act 4's** root and intermediate rather than a second
+CA pair, so the walkthrough shows the same CA every other PKI act issues from.
+Vault config only, no AWS resources:
+
+- two roles on the intermediate: `web-servers-example-com` (example.com, max 90
+  days) and `web-servers-<customer_name>-local` (`<customer_name>.local`, max 30
+  days). Override with `pki_tour_roles`.
+- CRL auto-rebuild with delta CRLs every 5 minutes on both mounts, and auto-tidy
+  every 12 hours on the intermediate.
+
+The `pki_tour` output prints the mounts, roles, and the exact guardrail requests
+(a 1-year TTL that comes back capped at 30 days, and an out-of-domain name that
+is refused).
+
+## Act 10 — certificates that renew themselves
+
+`enable_cert_fleet` (default `false`; creates an ASG of `fleet_size` VMs, default
+3, plus an ALB). Ported from the DDR *Vault - Auto Renewed Certs* demo, kept to
+the same three-click story, minus the DDR's separate root namespace, KMS-backed
+root and control group (all Enterprise, and not needed for the renewal story):
+
+1. Each VM logs in with its **IAM instance profile** (`aws_<customer_name>` auth
+   mount, `iam` type). Nothing secret is written to the box.
+2. All VMs resolve to one entity, `fleet-app-<customer_name>`. The PKI permission
+   lives on an identity **group** of the same name, which Terraform creates
+   **empty** (`external_member_entity_ids = true`, so the live UI change never
+   drifts). The fleet therefore boots with no certificates.
+3. Add the entity to the group in the UI: within ~10s every VM has its own cert
+   (CN = its private DNS name) and Vault Agent renews it every `fleet_cert_ttl`
+   (default `30s`). Remove it: renewals stop and every cert goes red as it expires.
+
+`fleet_app_url` is the ALB; the page auto-refreshes every 3s and may land on a
+different VM each time. `fleet_demo_commands` has the CLI version of the switch
+and the SSM commands for watching the agent (`journalctl -u vault-agent`).
+
+Mechanics worth knowing: until the group grants access, Vault Agent fails the
+render and exits (`exit_on_retry_failure`), and systemd restarts it every 5s;
+that restart loop is the retry, and it's why "grant" shows up quickly. The
+fleet's PKI role uses `no_store`, so its 30-second certs don't pile up in
+storage. Like Act 5, the VMs need outbound internet to reach HCP Vault (they get
+public IPs in the default VPC). Bootstrap log: `/var/log/act10-bootstrap.log`.
 
 ## Cleanup
 

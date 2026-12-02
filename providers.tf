@@ -2,7 +2,7 @@
 # Vault Platform Demo — one HCP Terraform workspace, one apply.
 #
 # Stands up, against an HCP Vault cluster + AWS account, a single coherent
-# "Vault platform" story in up to eight acts:
+# "Vault platform" story in up to ten acts:
 #
 #   Act 1  KV secrets            (vault-kv.tf)
 #   Act 2  Dynamic DB secrets    (vault-db.tf  -> RDS Postgres)
@@ -13,6 +13,9 @@
 #   Act 6  Public CA (optional)  (vault-pki-external-ca.tf, enable_public_ca)
 #   Act 7  SSH CA                (vault-ssh-ca.tf + ec2-ssh-ca.tf, enable_ssh_ca)
 #   Act 8  AD password rotation  (vault-ldap.tf + ec2-ldap-ad.tf, enable_ldap, off by default)
+#   Act 9  PKI walkthrough (UI)  (vault-pki-tour.tf, enable_pki_tour, Vault config only)
+#   Act 10 Self-renewing fleet   (vault-cert-fleet.tf + ec2-cert-fleet.tf, enable_cert_fleet,
+#                                 off by default: ASG + ALB, Vault Agent with AWS IAM auth)
 #
 # customer_name is the single customization knob — it prefixes/suffixes every
 # Vault mount, policy, role, and AWS resource so the same demo re-skins per

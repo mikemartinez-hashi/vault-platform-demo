@@ -483,3 +483,68 @@ variable "ldap_static_roles" {
     }
   }
 }
+
+# =============================================================================
+# Act 9 — Internal PKI walkthrough (Vault UI, no infrastructure)
+# Ported from the DDR "Vault - PKI Secrets Engine" demo onto Act 4's existing
+# root -> intermediate hierarchy: two domain-scoped roles with different max
+# lifetimes, CRL auto-rebuild with delta CRLs, and auto-tidy.
+# =============================================================================
+variable "enable_pki_tour" {
+  description = "Turn on Act 9: two walkthrough roles on the Act 4 intermediate, plus CRL auto-rebuild and auto-tidy on the PKI mounts. Vault config only, no AWS cost."
+  type        = bool
+  default     = true
+}
+
+variable "pki_tour_roles" {
+  description = <<-EOT
+    Walkthrough roles created on the Act 4 intermediate. The demo moment is to
+    request a certificate with a TTL longer than max_ttl and show Vault capping
+    it, then request a name outside allowed_domains and show it refused.
+    Leave the map empty to use the defaults built from customer_name:
+      web-servers-example-com           -> example.com,          max 90 days
+      web-servers-<customer_name>-local -> <customer_name>.local, max 30 days
+  EOT
+  type = map(object({
+    allowed_domains = list(string)
+    max_ttl         = string
+  }))
+  default = {}
+}
+
+# =============================================================================
+# Act 10 — Self-renewing certificate fleet (off by default: creates EC2 + ALB)
+# Ported from the DDR "Vault - Auto Renewed Certs" demo. An Auto Scaling group
+# of Ubuntu VMs, each running Vault Agent with AWS IAM auth (no secret zero),
+# behind an ALB. The VMs only get certificates once you add the app's entity
+# to its identity group, live, in the Vault UI; remove it and they expire.
+# =============================================================================
+variable "enable_cert_fleet" {
+  description = "Turn on Act 10: EC2 Auto Scaling group + ALB + Vault AWS auth + identity group toggle. Creates billable AWS resources."
+  type        = bool
+  default     = false
+}
+
+variable "fleet_size" {
+  description = "Number of VMs in the Act 10 fleet."
+  type        = number
+  default     = 3
+}
+
+variable "fleet_instance_type" {
+  description = "EC2 instance type for the Act 10 fleet. If an AZ in your region rejects it, try t3.small."
+  type        = string
+  default     = "t3.micro"
+}
+
+variable "fleet_cert_ttl" {
+  description = "Certificate lifetime for the fleet. 30s makes renewal and expiry visible live; never use this outside a demo."
+  type        = string
+  default     = "30s"
+}
+
+variable "fleet_allowed_cidrs" {
+  description = "CIDRs allowed to reach the Act 10 app on the ALB (HTTP 80). The page shows certificate metadata only, but restrict to your IP anyway."
+  type        = list(string)
+  default     = ["0.0.0.0/0"]
+}
