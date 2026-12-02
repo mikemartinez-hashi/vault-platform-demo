@@ -20,15 +20,21 @@ locals {
   # Act 4 — PKI hierarchy + Vault Agent.
   pki_root_mount = "pki_${var.customer_name}"
   pki_int_mount  = "pki_int_${var.customer_name}"
-  mysql_pki_role = "mysql-role-${var.customer_name}"
-  mysql_approle  = "mysql-vault-agent"
-  mysql_policy   = "pki-mysql-${var.customer_name}"
+  # AIA / CRL / OCSP URLs baked into every cert must include the namespace on
+  # HCP Vault (/v1/admin/<mount>/...), or they return 403.
+  vault_ns_prefix = trim(var.vault_namespace, "/") == "" ? "" : "${trim(var.vault_namespace, "/")}/"
+  mysql_pki_role  = "mysql-role-${var.customer_name}"
+  mysql_approle   = "mysql-vault-agent"
+  mysql_policy    = "pki-mysql-${var.customer_name}"
 
   # Act 5 — same intermediate CA, no agent. A separate PKI role, policy and
   # AppRole so the agentless host's blast radius is independent of Act 4's.
   web_pki_role = "web-role-${var.customer_name}"
-  web_approle  = "web-agentless"
-  web_policy   = "pki-web-agentless-${var.customer_name}"
+  # Public EC2 DNS suffix, so the Act 5 cert can carry the instance's real
+  # hostname as a SAN (us-east-1 is the odd one out: compute-1.amazonaws.com).
+  ec2_public_dns_domain = var.aws_region == "us-east-1" ? "compute-1.amazonaws.com" : "${var.aws_region}.compute.amazonaws.com"
+  web_approle           = "web-agentless"
+  web_policy            = "pki-web-agentless-${var.customer_name}"
 
   # Act 6 — public CA via pki-external-ca. Inert unless enable_public_ca.
   pki_ext_mount     = "pki_ext_${var.customer_name}"

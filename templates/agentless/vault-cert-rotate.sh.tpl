@@ -68,10 +68,25 @@ VAULT_TOKEN=$(echo "$LOGIN" | jq -r '.auth.client_token')
 log "AppRole login OK (token accessor $(echo "$LOGIN" | jq -r '.auth.accessor'))"
 
 # --- 3. Issue the leaf cert --------------------------------------------------
+# Add the instance's public hostname and IP as SANs (from IMDSv2), so a browser
+# that trusts the demo root CA accepts the cert for the address it's hitting.
+IMDS_TOKEN=$(curl -sS -m 2 -X PUT http://169.254.169.254/latest/api/token \
+  -H "X-aws-ec2-metadata-token-ttl-seconds: 60" || true)
+imds() { curl -sS -m 2 --fail -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" \
+  "http://169.254.169.254/latest/meta-data/$1" 2>/dev/null || true; }
+PUB_HOST=$(imds public-hostname)
+PUB_IP=$(imds public-ipv4)
+
+REQ=$(jq -n --arg cn "$COMMON_NAME" --arg ttl "$CERT_TTL" \
+  --arg alt "$PUB_HOST" --arg ip "$PUB_IP" \
+  '{common_name: $cn, ttl: $ttl}
+   + (if $alt != "" then {alt_names: $alt} else {} end)
+   + (if $ip  != "" then {ip_sans: $ip}    else {} end)')
+
 ISSUE=$(curl -sS --fail-with-body -X POST \
   -H "X-Vault-Token: $VAULT_TOKEN" \
   -H "X-Vault-Namespace: $VAULT_NAMESPACE" \
-  --data "{\"common_name\":\"$COMMON_NAME\",\"ttl\":\"$CERT_TTL\"}" \
+  --data "$REQ" \
   "$VAULT_ADDR/v1/$PKI_ISSUE_PATH")
 
 SERIAL=$(echo "$ISSUE" | jq -r '.data.serial_number')
@@ -96,7 +111,7 @@ chmod 644 "$CERT_DIR/cert.pem" "$CERT_DIR/fullchain.pem" "$CERT_DIR/chain.pem"
 chown root:www-data "$CERT_DIR/key.pem" 2>/dev/null || true
 chmod 640 "$CERT_DIR/key.pem"
 
-log "issued new cert serial=$SERIAL cn=$COMMON_NAME ttl=$CERT_TTL"
+log "issued new cert serial=$SERIAL cn=$COMMON_NAME sans=$PUB_HOST,$PUB_IP ttl=$CERT_TTL"
 
 # Rotation history (used by the status page to prove the serial changed).
 COUNT=$(( $(cat "$STATE_DIR/count" 2>/dev/null || echo 0) + 1 ))
@@ -121,6 +136,7 @@ NOT_BEFORE=$(openssl x509 -in "$CERT_DIR/cert.pem" -noout -startdate | cut -d= -
 NOT_AFTER=$(openssl x509 -in "$CERT_DIR/cert.pem" -noout -enddate | cut -d= -f2)
 ISSUER=$(openssl x509 -in "$CERT_DIR/cert.pem" -noout -issuer | sed 's/^issuer=//')
 SUBJECT=$(openssl x509 -in "$CERT_DIR/cert.pem" -noout -subject | sed 's/^subject=//')
+SANS=$(openssl x509 -in "$CERT_DIR/cert.pem" -noout -ext subjectAltName 2>/dev/null | tail -n +2 | sed 's/^ *//')
 
 cat > /var/www/html/index.html <<HTML
 <!doctype html>
@@ -149,6 +165,7 @@ cat > /var/www/html/index.html <<HTML
 <table>
 <tr><th>Serial</th><td>$SERIAL</td></tr>
 <tr><th>Subject</th><td>$SUBJECT</td></tr>
+<tr><th>Names (SAN)</th><td>$SANS</td></tr>
 <tr><th>Issuer</th><td>$ISSUER</td></tr>
 <tr><th>Valid from</th><td>$NOT_BEFORE</td></tr>
 <tr><th>Valid until</th><td>$NOT_AFTER</td></tr>

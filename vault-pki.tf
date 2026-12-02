@@ -35,9 +35,9 @@ resource "vault_pki_secret_backend_root_cert" "root" {
 
 resource "vault_pki_secret_backend_config_urls" "root_urls" {
   backend                 = vault_mount.pki_root.path
-  issuing_certificates    = ["${var.vault_addr}/v1/${vault_mount.pki_root.path}/ca"]
-  crl_distribution_points = ["${var.vault_addr}/v1/${vault_mount.pki_root.path}/crl"]
-  ocsp_servers            = ["${var.vault_addr}/v1/${vault_mount.pki_root.path}/ocsp"]
+  issuing_certificates    = ["${var.vault_addr}/v1/${local.vault_ns_prefix}${vault_mount.pki_root.path}/ca"]
+  crl_distribution_points = ["${var.vault_addr}/v1/${local.vault_ns_prefix}${vault_mount.pki_root.path}/crl"]
+  ocsp_servers            = ["${var.vault_addr}/v1/${local.vault_ns_prefix}${vault_mount.pki_root.path}/ocsp"]
 }
 
 # ── Intermediate CA ──────────────────────────────────────────────────────────
@@ -77,9 +77,9 @@ resource "vault_pki_secret_backend_intermediate_set_signed" "int_set" {
 
 resource "vault_pki_secret_backend_config_urls" "int_urls" {
   backend                 = vault_mount.pki_int.path
-  issuing_certificates    = ["${var.vault_addr}/v1/${vault_mount.pki_int.path}/ca"]
-  crl_distribution_points = ["${var.vault_addr}/v1/${vault_mount.pki_int.path}/crl"]
-  ocsp_servers            = ["${var.vault_addr}/v1/${vault_mount.pki_int.path}/ocsp"]
+  issuing_certificates    = ["${var.vault_addr}/v1/${local.vault_ns_prefix}${vault_mount.pki_int.path}/ca"]
+  crl_distribution_points = ["${var.vault_addr}/v1/${local.vault_ns_prefix}${vault_mount.pki_int.path}/crl"]
+  ocsp_servers            = ["${var.vault_addr}/v1/${local.vault_ns_prefix}${vault_mount.pki_int.path}/ocsp"]
 }
 
 # ── Leaf role: MariaDB server cert (rendered by Vault Agent, Act 4) ──────────

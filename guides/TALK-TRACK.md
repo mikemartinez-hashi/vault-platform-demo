@@ -7,8 +7,19 @@ acts have three blocks so you can run it however the room wants it:
 2. **Generate it live (UI)** — click the button, produce a real secret/cert on screen.
 3. **Do it in the CLI** — the same outcome as code, for the engineers.
 
-Acts that run on a host (4, 5, 6, 7, 8, 10) add a **running proof** block. No
-call runs all ten. Pick the acts that match the drivers you heard in discovery.
+Acts that run on a host (4, 5, 6, 7, 8, 10) add a **running proof** block. Every
+act opens with **What this act presents**: the problem, how Vault handles it, what
+is actually happening under the hood, and what the act does not show. That block
+is for you, not for reading aloud. It is what lets you answer the second and third
+question without guessing.
+
+No call runs all ten. Pick the acts that match the drivers you heard in discovery.
+
+**The thread through every act.** Each act is the same three moves: something
+proves who it is (an auth method), a policy decides what that identity may do,
+and Vault hands out the narrowest, shortest-lived thing that does the job, with
+every request in the audit log. Say that once in Act 0 and point back to it as
+you go. It is what makes ten features read as one platform.
 
 ---
 
@@ -102,6 +113,9 @@ Have these open and ready:
 - **GitHub repo** tab (Actions + a draft branch) for Act 3.
 - An **SSM session** ready, or the command handy, for the Windows box in Act 4.
 - The **`agentless_web_url`** tab for Act 5 (and `public_ca_url` if Act 6 is on).
+  For a clean, warning-free page, trust the demo root CA on your laptop first:
+  run the commands in `terraform output demo_root_ca_trust`, and remove the trust
+  after the demo (the same output has the removal command).
 - The **`fleet_app_url`** tab for Act 10, with the `fleet-app-${CUSTOMER}` group
   **empty** (see Act 10).
 - **HCP portal → your Vault cluster → Audit logs** tab for the close.
@@ -128,6 +142,24 @@ Name only the acts you will run. Listing ten things you then skip reads as fille
 ---
 
 ## Act 1 — KV: "your password manager, but better" (5 to 7 min)
+
+### What this act presents
+
+- **The problem.** Static secrets (API keys, connection strings, service
+  passwords) live in config files, wikis, CI variables, and shared password-manager
+  folders. Nobody can say who read one last week, and access is granted to people,
+  not to the applications that actually need the value.
+- **How Vault handles it.** The KV version 2 engine stores secrets encrypted, with
+  version history. Nothing reads a path unless a policy grants it, and a policy is
+  attached to an identity that logged in through an auth method (here userpass;
+  in production your IdP, or the platform the workload runs on).
+- **Under the hood.** `appuser` logs in, gets a token carrying the
+  `${CUSTOMER}-app` policy, and that policy names exact paths. Everything not
+  named is denied. Every request, allowed or denied, is written to the audit log.
+- **Why it matters.** This is the starting point for most programs, and it sets up
+  the pattern every other act reuses: identity, then policy, then audit.
+- **Not shown.** Secret sync out to cloud secret stores, and response wrapping for
+  handing a secret to someone once.
 
 **Confirm the driver:** "You are consolidating secrets off of a password manager
 and scattered config files, right? Let's start exactly there."
@@ -186,6 +218,23 @@ Re-auth as admin before Act 2: `vault login <your-admin-token>`
 
 ## Act 2 — Dynamic database secrets (7 to 9 min). This is the one that sells.
 
+### What this act presents
+
+- **The problem.** A database password that never changes gets shared between
+  apps and people. Rotating it means finding everything that uses it, so it never
+  happens, and the database log says "app_user" did something, not who.
+- **How Vault handles it.** The database secrets engine holds one privileged
+  connection. A role holds the SQL Vault runs to create a user, plus a TTL. Each
+  request creates a brand-new database user with its own password and a lease.
+- **Under the hood.** When the lease expires, or someone revokes it, Vault runs
+  the revocation SQL and the user is dropped. Revoking by prefix ends every
+  outstanding credential from that role in one call. The consumer never sees the
+  privileged account.
+- **Why it matters.** There is no standing credential to steal, each consumer is
+  individually traceable in the database, and nobody has to remember to rotate.
+- **Not shown.** Having Vault rotate the privileged connection's own password so
+  no human knows it, and the same pattern for cloud IAM credentials.
+
 **Confirm the driver:** "The bigger shift is not where secrets live, it is how
 credentials work. Today a database password exists forever and gets shared. Watch
 what we do instead."
@@ -242,6 +291,23 @@ less to steal and less to manage."
 ---
 
 ## Act 3 — GitHub Actions + KV injection (6 to 8 min)
+
+### What this act presents
+
+- **The problem.** Pipelines need secrets, so secrets get pasted into CI settings,
+  copied across repos, and never rotated. And to fetch anything from a vault, the
+  pipeline needs a credential first: the "secret zero" problem.
+- **How Vault handles it.** The JWT/OIDC auth method trusts GitHub's token issuer.
+  GitHub mints a signed token for each workflow run. Vault checks the signature
+  and then the claims bound on the role (which repository, which branch) before
+  it issues a short-lived Vault token.
+- **Under the hood.** The workflow asks GitHub for its OIDC token, exchanges it at
+  `jwt-github-${CUSTOMER}` for a Vault token with two policies, reads one KV
+  secret, and issues one certificate. The Vault token dies with the job.
+- **Why it matters.** Nothing Vault-related is stored in GitHub at all. A fork or
+  another repo cannot log in, because the claims don't match.
+- **Not shown.** Other CI systems. The same pattern applies to any CI platform
+  that issues OIDC tokens to its jobs.
 
 **Confirm the driver:** "Your pipelines need secrets too, and hardcoding them in
 GitHub or a runner is exactly the sprawl you are trying to kill. Here is how a
@@ -303,6 +369,27 @@ the audit log. That is secret zero solved for CI."
 ---
 
 ## Act 4 — PKI + Vault Agent on Windows MariaDB (8 to 10 min)
+
+### What this act presents
+
+- **The problem.** Certificates are requested by ticket, installed by hand, and
+  tracked in a spreadsheet, until one expires and takes a service down. Shorter
+  certificate lifetimes multiply that work.
+- **How Vault handles it.** The PKI engine runs a root and an intermediate CA.
+  Roles say which names a requester may get and for how long. Vault Agent on the
+  server logs in, requests a certificate, writes it to disk, and requests the next
+  one before the current one expires.
+- **Under the hood.** The agent authenticates with AppRole, renders the cert, key
+  and chain through a template, and after each render runs a command (`FLUSH SSL`)
+  so MariaDB reloads TLS without a restart. The database has no idea Vault exists;
+  it only reads files.
+- **Why it matters.** Renewal stops being an event. Expiry outages go away because
+  nothing depends on a person remembering.
+- **Be precise about keys.** With the issue endpoint used here, Vault generates the
+  key pair, returns it over TLS, and keeps no copy. If a customer requires that the
+  key never leave the host, the host generates a CSR and Vault signs it instead.
+- **Not shown.** Signing the intermediate with an external CA (Act 9 covers the
+  idea), and Kubernetes delivery (Vault Secrets Operator, CSI, cert-manager).
 
 **Confirm the driver:** "Your servers need TLS certificates that issue and rotate
 without a human and without downtime, including the databases. Shorter public
@@ -374,13 +461,34 @@ vault write pki_int_${CUSTOMER}/revoke serial_number="<serial-with-colons-or-das
 ```
 
 **Land it:** "In production the intermediate is signed once by your external CA.
-After that, Vault issues and rotates every leaf certificate, the private key never
-leaves the server, and no machine ever holds a long-lived cert. That's how you
-handle short certificate lifetimes without a renewal fire drill."
+After that, Vault issues and rotates every leaf certificate, Vault keeps no copy of
+the private key, and no machine ever holds a long-lived cert. That's how you handle
+short certificate lifetimes without a renewal fire drill."
 
 ---
 
 ## Act 5 — Same PKI, no agent (Ubuntu + nginx) (5 min)
+
+### What this act presents
+
+- **The problem.** Platform teams push back on installing another agent on every
+  host, and some hosts (appliances, locked-down images) can't take one.
+- **How Vault handles it.** Vault is an API. The PKI role and the identity are the
+  contract; the client can be anything that can make an HTTPS call.
+- **Under the hood.** A systemd timer runs a short shell script every 10 seconds.
+  It checks how long the current certificate has left. Under 20 seconds, it logs
+  in with AppRole, requests a 30-second certificate that names the host's real
+  public hostname and IP (read from the EC2 metadata service), writes the files
+  atomically, and reloads nginx. Over 20 seconds, it exits.
+- **Why it matters.** The same governance as Act 4 with no new software on the
+  box. A new serial every 20 seconds makes the point that rotation is routine.
+- **What the browser shows.** With the demo root CA trusted on your laptop, the
+  page loads with a padlock, and clicking the padlock shows the current serial.
+  Without that trust you get a warning, and because the certificate changes every
+  20 seconds the browser keeps asking you to approve it again. Trust the root
+  before the call.
+- **Demo shortcut to name if asked.** The AppRole secret ID sits on disk. In
+  production the host would log in with its cloud identity instead (Act 10).
 
 **Confirm the objection:** "We're not deploying another agent on every host." Act
 5 answers that. The Vault side matches Act 4 (same intermediate, an AppRole, a PKI
@@ -396,17 +504,17 @@ role), but the client is a shell script on a systemd timer.
 
 ### The running proof
 
-1. Open **`agentless_web_url`**. The browser warns, which is expected because the
-   demo root CA isn't in your trust store. Click through. The page shows the current
-   **serial**, subject, issuer, validity window, and the last 10 serials this host
-   has served.
+1. Open **`agentless_web_url`**. With the demo root CA trusted, it loads with a
+   padlock and no warning. The page shows the current **serial**, subject, the
+   names on the certificate (the host's public hostname and IP), issuer, validity
+   window, and the last 10 serials this host has served. Click the padlock to show
+   the same serial in the browser's own certificate viewer.
 2. The money shot: **refresh every few seconds.** About every 20 seconds the serial
    changes, **Valid until** moves to about 30 seconds out, the rotation counter
    increments, and the previous serial drops into the history list. "Every 20
    seconds this server gets a brand new certificate and a brand new private key,
    and nobody touched it. Your real cadence would be days or hours. The mechanism
    is the same."
-
    ASK: "How often do you rotate certificates on servers like this today, and
    what happens when one gets missed?" [PAUSE]
 3. Connect and show the mechanism:
@@ -450,6 +558,21 @@ seconds is never revoked, it just expires. Real deployments run a longer TTL.
 ---
 
 ## Act 6 — Certificates from a public CA (5 min) — `enable_public_ca` (default off)
+
+### What this act presents
+
+- **The problem.** Internal certificates and publicly trusted ones usually run
+  through two different processes, two teams, and two sets of credentials.
+- **How Vault handles it.** The `pki-external-ca` engine doesn't sign anything
+  itself. It acts as an ACME client to an external CA, and Vault, not the host,
+  answers the domain-ownership challenge through DNS.
+- **Under the hood.** Vault holds the ACME account and Route53 credentials scoped
+  to one hosted zone. The host asks Vault for a certificate with the same kind of
+  call as Act 5. Vault places the DNS-01 record, the CA validates it, and Vault
+  returns the certificate.
+- **Why it matters.** One request pattern, one identity model and one audit trail,
+  whether the certificate chains to your internal root or a public CA.
+- **Status.** This act has not been run end to end against a live domain.
 
 **Confirm the driver:** "Some of your certificates have to chain to a public CA,
 for anything a browser or a partner hits. Today that's a separate process from
@@ -502,6 +625,25 @@ before positioning it.
 
 ## Act 7 — SSH certificate authority (6 min) — `enable_ssh_ca` (default on)
 
+### What this act presents
+
+- **The problem.** SSH public keys get copied into `authorized_keys` on every
+  host and stay there long after the person or job is gone. Nobody has a full
+  list of which key opens which server.
+- **How Vault handles it.** The SSH secrets engine is a certificate authority for
+  SSH. A user's public key is signed into a certificate that names who it is for
+  (the principal) and when it stops working.
+- **Under the hood.** The target host trusts one thing: the CA's public key, set
+  in `TrustedUserCAKeys`. It never calls Vault. At login, sshd checks the
+  certificate's signature, principal and validity locally. The `technician`
+  identity can sign on two roles and do nothing else.
+- **Why it matters.** No keys to distribute or clean up per host, and access ends
+  on its own when the certificate expires.
+- **The trade-off to say out loud.** Removing the signing role stops new
+  certificates; one already issued works until it expires. That is why the
+  default lifetime is one hour.
+- **Not shown.** Boundary, for brokered sessions and recording on top of this.
+
 **Confirm the driver:** "How do people and automation get SSH access today, and
 who removes the key when someone leaves? Static keys outlive the people they were
 issued to."
@@ -553,6 +695,23 @@ Heavy: a Windows domain controller that takes about **15 min to bootstrap**. Tur
 it on and apply well before the call, only for AD-heavy accounts. Needs
 `ldap_admin_password` and an allowed-CIDR list that includes the HCP Vault egress IP.
 
+### What this act presents
+
+- **The problem.** Long-lived Active Directory service accounts whose passwords
+  never change, because something somewhere depends on them and nobody is sure
+  what.
+- **How Vault handles it.** The LDAP secrets engine takes over an existing
+  account's password with a static role. Vault rotates it on a schedule, and
+  consumers read the current value from Vault instead of keeping a copy.
+- **Under the hood.** Each static role maps to one AD account (`svc-app1`,
+  `svc-app2`). Vault sets a new password in AD every rotation period, 120 seconds
+  in this demo, and records when it last rotated.
+- **Why it matters.** The account and its group memberships stay as they are, so
+  nothing has to be rebuilt; only the password stops being permanent.
+- **Contrast with Act 2.** Act 2 creates accounts that didn't exist. Act 8 manages
+  accounts that already do.
+- **Not shown.** Dynamic AD accounts and service-account check-out.
+
 **Confirm the driver:** "You have service accounts whose passwords nobody dares
 change because something depends on them."
 
@@ -587,6 +746,24 @@ UI only, no infrastructure. Run it before Act 4 for a room that hasn't seen Vaul
 PKI, or on its own with Act 10 as the follow-on. `terraform output pki_tour` has
 the names and exact requests.
 
+### What this act presents
+
+- **The problem.** Internal certificate requests are manual: a form, a reviewer
+  checking the names and the lifetime by eye, and a CA operator. That doesn't
+  scale to short lifetimes.
+- **How Vault handles it.** The rules a reviewer applies (which domains, how long,
+  which key type) are written into a role, and Vault enforces them on every
+  request.
+- **Under the hood.** A root CA mount and an intermediate CA mount, each with an
+  issuer whose private key was generated inside Vault and can't be exported. Every
+  certificate carries URLs for the issuing CA, the CRL and OCSP. The CRL rebuilds
+  itself on revocation, with delta CRLs every 5 minutes, and expired certificates
+  are tidied automatically.
+- **Why it matters.** Requests that fit the rules are issued immediately. Requests
+  that don't are refused, with no reviewer in the loop.
+- **Not shown.** Signing this intermediate with an existing enterprise CA, which
+  is a single CSR-and-sign step.
+
 **Confirm the driver:** "How does someone get an internal certificate today, and
 who checks that what they asked for is allowed?"
 
@@ -603,8 +780,9 @@ who checks that what they asked for is allowed?"
    **`web-servers-${CUSTOMER}-local`** (30 days max).
 4. **Keys**. The issuer's key is listed, not shown. "Generated in Vault, never
    exported."
-5. **Configuration** → **Global URLs**. The CRL and OCSP addresses baked into every
-   certificate. CRLs rebuild automatically and old certs are tidied on a schedule.
+5. **Configuration** → **Global URLs**. The CA, CRL and OCSP addresses baked into
+   every certificate. Open the CRL URL in a browser tab to show it is live and
+   public. CRLs rebuild automatically and old certs are tidied on a schedule.
 
 ### Generate it live (UI)
 
@@ -635,6 +813,27 @@ person asking for a year gets what policy allows. Now, what if nobody had to ask
 Apply about 10 min before the call. **The opening state matters:** the
 `fleet-app-${CUSTOMER}` group must have **no member entities**, or the "no
 certificates" opening is gone. If you rehearsed, remove the entity again.
+
+### What this act presents
+
+- **The problem.** Even with automation, deciding which machines may get which
+  certificates is usually spread across scripts and pipelines, and taking access
+  away means finding every place a certificate landed.
+- **How Vault handles it.** Machines log in with the identity their cloud already
+  gives them, and permission comes from group membership in Vault's identity
+  system. Add the identity to the group and every machine can get certificates;
+  remove it and they can't.
+- **Under the hood.** Each VM signs an AWS identity request with its instance
+  role. Vault verifies it with AWS, so there is no password, token or secret ID on
+  the box. All VMs map to one Vault entity, and the entity's group carries the
+  policy. Vault Agent requests a 30-second certificate. When it is denied it
+  exits, and systemd restarts it 5 seconds later, which is why a grant shows up
+  within about 10 seconds.
+- **Why it matters.** This is secret zero solved for machines, and access decided
+  in one place. A revoke takes effect as each certificate expires, without
+  anyone touching a host.
+- **Not shown.** The same pattern with Azure managed identities, GCP service
+  accounts or Kubernetes service accounts.
 
 **Confirm the driver:** "When a certificate expires in production today, how do you
 find out?"

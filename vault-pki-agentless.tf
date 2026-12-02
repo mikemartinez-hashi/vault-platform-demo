@@ -11,9 +11,13 @@
 resource "vault_pki_secret_backend_role" "web_agentless" {
   depends_on = [vault_pki_secret_backend_intermediate_set_signed.int_set]
 
-  backend            = vault_mount.pki_int.path
-  name               = local.web_pki_role
-  allowed_domains    = var.agentless_allowed_domains
+  backend = vault_mount.pki_int.path
+  name    = local.web_pki_role
+  # Plus the public EC2 DNS suffix, so the cert can name the host you actually
+  # browse to. With the demo root CA trusted on the presenter's laptop, the
+  # page then loads with no warning and rotation never interrupts the browser.
+  allowed_domains    = concat(var.agentless_allowed_domains, [local.ec2_public_dns_domain])
+  allow_ip_sans      = true
   allow_subdomains   = true
   allow_bare_domains = true
   max_ttl            = "720h"

@@ -153,9 +153,13 @@ an AppRole and a PKI role — but the client is a shell script on a systemd time
    ```bash
    terraform output agentless_web_url
    ```
-   → Open it. Browser warns (the root CA isn't in your trust store — expected).
-   Click through: the page shows the current **serial**, subject, issuer, validity
-   window, and a running list of the last 10 serials this host has served.
+   → Open it. **Before the call**, trust the demo root CA on your laptop with the
+   commands in `terraform output demo_root_ca_trust` (and remove it afterward).
+   The cert names the host's public hostname and IP, so the page then loads with
+   a padlock. Without the trust the browser warns, and because the cert changes
+   every ~20s it keeps re-asking, which makes the page feel slow. The page shows
+   the current **serial**, subject, SANs, issuer, validity window, and the last 10
+   serials this host has served.
 
 2. **Connect and show the mechanism:**
    ```bash

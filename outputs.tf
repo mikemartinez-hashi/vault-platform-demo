@@ -99,6 +99,22 @@ output "ssm_connect_agentless_web" {
   value       = "aws ssm start-session --target ${aws_instance.web_agentless.id} --region ${var.aws_region}"
 }
 
+output "demo_root_ca_trust" {
+  description = "Trust the demo root CA on the presenter's Mac so Act 5 loads with no browser warning. Remove it after the demo."
+  value       = <<-EOT
+    # Download the demo root CA (public endpoint, no token needed)
+    curl -s ${var.vault_addr}/v1/${local.vault_ns_prefix}${vault_mount.pki_root.path}/ca/pem -o demo-root-ca.pem
+    openssl x509 -in demo-root-ca.pem -noout -subject -fingerprint -sha256
+
+    # Trust it for your user only (macOS asks for your password). Restart Chrome if it still warns.
+    security add-trusted-cert -r trustRoot -k ~/Library/Keychains/login.keychain-db demo-root-ca.pem
+
+    # After the demo, take the trust away again. Anyone who can issue from this
+    # demo Vault could otherwise mint certs your browser trusts.
+    security delete-certificate -c "${vault_pki_secret_backend_root_cert.root.common_name}" ~/Library/Keychains/login.keychain-db
+  EOT
+}
+
 output "agentless_verify_hint" {
   description = "Verify and force agentless rotation (run via SSM on the Act 5 host)."
   value       = <<-EOT
