@@ -23,6 +23,10 @@ resource "vault_pki_secret_backend_role" "web_agentless" {
   server_flag        = true
   client_flag        = false
   generate_lease     = false # nothing renews a lease here; the cert is re-issued outright
+  # A new cert every ~20s would pile thousands of entries into the intermediate's
+  # cert store per day. Short-lived certs aren't revoked, they expire, so don't
+  # store them. Act 4's role still stores, for the "revoke by serial" moment.
+  no_store = true
 }
 
 # ── Identity for the agentless host ──────────────────────────────────────────

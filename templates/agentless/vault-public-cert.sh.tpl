@@ -16,7 +16,7 @@
 # RATE LIMITS ARE REAL. Let's Encrypt production allows 5 certificates per
 # identical identifier set per 7 days, refilling one per 34 hours. This runs
 # daily and no-ops unless the cert is genuinely close to expiry. Do not put it
-# on a 5-minute timer like Act 5, and use --force sparingly.
+# on a fast timer like Act 5, and use --force sparingly.
 # =============================================================================
 set -euo pipefail
 

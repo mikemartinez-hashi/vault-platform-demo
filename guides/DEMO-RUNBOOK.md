@@ -178,7 +178,7 @@ an AppRole and a PKI role — but the client is a shell script on a systemd time
    counter increments and the previous serial drops into the history list.
    nginx was **reloaded**, not restarted — existing connections were not dropped.
 
-4. **Show the no-op path** (this is what makes it safe to run every 5 minutes):
+4. **Show the no-op path** (this is what makes it safe to run every 10 seconds):
    ```bash
    sudo /usr/local/bin/vault-cert-rotate.sh
    tail -n 5 /var/log/vault-cert-rotate.log
@@ -190,11 +190,12 @@ an AppRole and a PKI role — but the client is a shell script on a systemd time
 GitHub Actions, or forty lines of bash — the AppRole and the PKI role are the
 contract. Pick whatever your platform team will actually operate."
 
-**Tuning knobs** (`terraform.tfvars`): `agentless_cert_ttl` (default `1h`),
-`agentless_renew_threshold_seconds` (default `2700` — re-issues with 45 min left,
-so roughly every 15 min), `agentless_rotate_interval` (default `5min`). Those
-defaults are deliberately aggressive so rotation is visible inside a demo slot;
-real deployments run a longer TTL and check daily.
+**Tuning knobs** (`terraform.tfvars`): `agentless_cert_ttl` (default `30s`),
+`agentless_renew_threshold_seconds` (default `20` — re-issues with 20s left, so
+a new serial roughly every 20 seconds), `agentless_rotate_interval` (default
+`10s`). Those defaults are deliberately aggressive so a browser refresh shows the
+rotation; the role sets `no_store` so the certs don't pile up. For a slower
+cadence use `1h` / `2700` / `5min`. Real deployments run a longer TTL and check daily.
 
 ---
 

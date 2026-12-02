@@ -55,11 +55,12 @@ mysql_root_password = ""         # REQUIRED, min 12 chars, throwaway. Mark sensi
 # --- Act 5: agentless PKI rotation (Ubuntu + nginx) ---
 # Same intermediate CA as Act 4; the client is a systemd timer + curl, no agent.
 # Defaults below are deliberately aggressive so rotation is visible in a demo
-# slot: a 1h cert re-issued once it drops under 45m left ≈ every 15 minutes.
+# slot: a 30s cert re-issued once it drops under 20s left ≈ every 20 seconds,
+# so a browser refresh shows a new serial. Slower cadence: 1h / 2700 / 5min.
 agentless_common_name             = "web.demo.internal"
-agentless_cert_ttl                = "1h"
-agentless_renew_threshold_seconds = 2700   # re-issue with < 45 min of life left
-agentless_rotate_interval         = "5min" # how often the timer checks
+agentless_cert_ttl                = "30s"
+agentless_renew_threshold_seconds = 20    # re-issue with < 20s of life left
+agentless_rotate_interval         = "10s" # how often the timer checks
 agentless_web_instance_type       = "t3.micro"
 
 # --- Act 6: public CA via pki-external-ca (OPTIONAL, Vault Ent 2.0.0+) ---

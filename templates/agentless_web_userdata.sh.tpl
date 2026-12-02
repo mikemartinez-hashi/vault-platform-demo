@@ -58,7 +58,7 @@ Description=Check the Vault-issued TLS certificate every ${rotate_interval}
 [Timer]
 OnBootSec=1min
 OnUnitActiveSec=${rotate_interval}
-AccuracySec=15s
+AccuracySec=1s
 Unit=vault-cert-rotate.service
 
 [Install]

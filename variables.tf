@@ -262,28 +262,30 @@ variable "agentless_allowed_domains" {
 
 variable "agentless_cert_ttl" {
   description = <<-EOT
-    TTL requested for the nginx leaf cert. Short on purpose so rotation is
-    visible inside a demo slot - 1h with a 45m renewal threshold means the
-    script re-issues roughly every 15 minutes. Must be <= the PKI role max_ttl.
+    TTL requested for the nginx leaf cert. Very short on purpose so rotation
+    is visible on a browser refresh - 30s with a 20s renewal threshold and a
+    10s timer means a new serial roughly every 20 seconds. Must be <= the PKI
+    role max_ttl. Use something like 1h / 2700 / 5min for a slower cadence.
   EOT
   type        = string
-  default     = "1h"
+  default     = "30s"
 }
 
 variable "agentless_renew_threshold_seconds" {
   description = <<-EOT
     Re-issue once the current cert has less than this many seconds of life
-    left. Real-world guidance is roughly a third to a half of the TTL; 2700s
-    against a 1h TTL is deliberately aggressive for demo visibility.
+    left. Real-world guidance is roughly a third to a half of the TTL; 20s
+    against a 30s TTL is deliberately aggressive for demo visibility. Keep it
+    above the timer interval so the cert never lapses between checks.
   EOT
   type        = number
-  default     = 2700
+  default     = 20
 }
 
 variable "agentless_rotate_interval" {
-  description = "systemd timer interval (OnUnitActiveSec) for the rotation check, e.g. 5min."
+  description = "systemd timer interval (OnUnitActiveSec) for the rotation check, e.g. 10s or 5min."
   type        = string
-  default     = "5min"
+  default     = "10s"
 }
 
 # =============================================================================
@@ -357,7 +359,7 @@ variable "acme_eab_key" {
 variable "public_cert_check_interval" {
   description = <<-EOT
     systemd timer interval for the public-CA renewal check. Public CAs issue
-    ~90-day certs, so this is a daily no-op check, NOT the 5-minute loop Act 5
+    ~90-day certs, so this is a daily no-op check, NOT the fast loop Act 5
     uses. Do not shorten it - each real issuance burns CA rate limit.
   EOT
   type        = string

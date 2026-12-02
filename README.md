@@ -192,7 +192,7 @@ host."* Act 5 is the same Vault configuration answered with a shell script.
 2. `templates/agentless/vault-cert-rotate.sh.tpl` is rendered at apply time and
    dropped at `/usr/local/bin/vault-cert-rotate.sh`. Each run it:
    - reads `notAfter` off the current cert and exits if there's more life left
-     than `agentless_renew_threshold_seconds` (so it's safe on a 5-minute timer),
+     than `agentless_renew_threshold_seconds` (so it's safe on a 10-second timer),
    - `curl`s an AppRole login, `curl`s `POST pki_int_<customer>/issue/web-role-<customer>`,
    - writes `cert.pem` / `key.pem` / `fullchain.pem` / `chain.pem` to
      `/etc/vault-pki` via an atomic rename, so nginx never reads a half-written file,
@@ -202,9 +202,11 @@ host."* Act 5 is the same Vault configuration answered with a shell script.
 3. `vault-cert-rotate.timer` (`OnUnitActiveSec = agentless_rotate_interval`)
    drives it. `--force` rotates on demand for the live demo.
 
-Demo defaults are deliberately aggressive for visibility: `agentless_cert_ttl = "1h"`
-with a 2700s renewal threshold means a re-issue roughly every 15 minutes. Raise
-both for anything resembling a real deployment.
+Demo defaults are deliberately aggressive for visibility: `agentless_cert_ttl = "30s"`
+with a 20s renewal threshold and a 10s timer means a new serial roughly every 20
+seconds, so a browser refresh shows the rotation. The role sets `no_store`, so
+these certs don't pile up in the intermediate's cert store. For a slower cadence
+use `1h` / `2700` / `5min`; raise all three for anything resembling a real deployment.
 
 **Demo shortcut to call out:** the AppRole `secret_id` is written to disk by
 cloud-init. In production you'd use AWS IAM auth (no static secret at all),
@@ -243,7 +245,7 @@ How it works — and why it stays agentless:
 - **Public CA issuance cannot be demoed rotating.** Public certs run ~90 days,
   and Let's Encrypt production allows **5 certificates per identical identifier
   set per 7 days**, refilling one per 34 hours. The Act 6 timer runs **daily**
-  and no-ops. Keep Act 5's 15-minute loop as the "watch it rotate" moment; Act 6
+  and no-ops. Keep Act 5's fast loop as the "watch it rotate" moment; Act 6
   is the "and it works the same against your real CA" moment. The default
   directory URL is Let's Encrypt **staging** so a demo can't burn real quota.
 - **It meters separately.** Vault 2.0.0 introduced *PKI External CA certificate
