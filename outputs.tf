@@ -271,3 +271,26 @@ output "fleet_demo_commands" {
     openssl x509 -in /opt/fleet-app/tls/tls.crt -noout -subject -serial -enddate
   EOT
 }
+
+# ── Act 11 — Namespaces (optional, default off) ─────────────────────────────
+output "namespaces_demo" {
+  description = "Act 11 namespaces and the exact isolation commands."
+  value       = !local.act11 ? "Act 11 disabled (enable_namespaces = false)." : <<-EOT
+    Namespaces (full paths, for -namespace= and the UI):
+    %{for team, ns in local.ns_full~}
+      ${ns}   user ${team}-user, mount secret/, policy team-admin
+    %{endfor~}
+    Password for every team user: var.demo_password (same as Act 1).
+
+    Platform view (admin token):
+      vault namespace list
+    %{for team, ns in local.ns_full~}
+      vault secrets list -namespace=${ns}
+    %{endfor~}
+
+    Isolation moment (team token; login prompts for the password):
+      A_TOKEN=$(vault login -token-only -namespace=${local.ns_full[var.namespace_teams[0]]} -method=userpass username=${var.namespace_teams[0]}-user)
+      VAULT_TOKEN=$A_TOKEN vault kv get -namespace=${local.ns_full[var.namespace_teams[0]]} -mount=secret app/config   # works
+      VAULT_TOKEN=$A_TOKEN vault kv get -namespace=${local.ns_full[var.namespace_teams[1]]} -mount=secret app/config   # permission denied
+  EOT
+}

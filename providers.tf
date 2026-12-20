@@ -16,6 +16,8 @@
 #   Act 9  PKI walkthrough (UI)  (vault-pki-tour.tf, enable_pki_tour, Vault config only)
 #   Act 10 Self-renewing fleet   (vault-cert-fleet.tf + ec2-cert-fleet.tf, enable_cert_fleet,
 #                                 off by default: ASG + ALB, Vault Agent with AWS IAM auth)
+#   Act 11 Namespaces            (vault-namespaces.tf, enable_namespaces, off by default,
+#                                 Vault config only: one child namespace per team)
 #
 # customer_name is the single customization knob — it prefixes/suffixes every
 # Vault mount, policy, role, and AWS resource so the same demo re-skins per

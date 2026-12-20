@@ -550,3 +550,21 @@ variable "fleet_allowed_cidrs" {
   type        = list(string)
   default     = ["0.0.0.0/0"]
 }
+
+# ── Act 11 — Namespaces ──────────────────────────────────────────────────────
+variable "enable_namespaces" {
+  description = "Turn on Act 11: one child namespace per team in namespace_teams, each with its own KV mount, policy and userpass user. Vault config only, no AWS cost. Needs Vault Enterprise or HCP Vault Dedicated."
+  type        = bool
+  default     = false
+}
+
+variable "namespace_teams" {
+  description = "Teams that get a namespace in Act 11. Each becomes <customer_name>-<team> under the provider namespace (admin on HCP), with user <team>-user."
+  type        = list(string)
+  default     = ["dev", "cyber"]
+
+  validation {
+    condition     = length(var.namespace_teams) >= 2 && alltrue([for t in var.namespace_teams : can(regex("^[a-z0-9-]+$", t))])
+    error_message = "namespace_teams needs at least two entries (the isolation moment needs a sibling), lowercase alphanumeric with dashes only."
+  }
+}

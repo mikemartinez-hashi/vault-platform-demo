@@ -18,6 +18,7 @@ customizable per account with a single `customer_name` variable.
 | 8 | **AD** service-account password rotation *(optional, slow)* | LDAP secrets engine static roles against a Windows domain controller (`enable_ldap`, default **off**, ~15 min bootstrap) |
 | 9 | **Internal PKI walkthrough** (UI only) | Act 4's root→intermediate in the Vault UI: two domain-scoped roles, a 1-year request capped at 30 days, an out-of-domain name refused, CRL/delta CRL + auto-tidy (`enable_pki_tour`, default on, no AWS cost) |
 | 10 | **Certificates that renew themselves** *(optional)* | EC2 Auto Scaling group behind an ALB; each VM runs Vault Agent with **AWS IAM auth (no secret zero)**. Add the app's entity to a Vault group → every VM gets a 30s cert that Agent keeps renewing; remove it → they expire (`enable_cert_fleet`, default **off**) |
+| 11 | **Namespaces**: a Vault per team *(optional)* | One child namespace per team, each with its own KV mount, policy and userpass user. A team token reads its own secret and is denied on the same path next door (`enable_namespaces`, default **off**, no AWS cost) |
 
 ## The `customer_name` knob
 
@@ -56,6 +57,7 @@ ec2-ldap-ad.tf          Act 8 (infra)  — Windows AD domain controller, EIP, 15
 vault-pki-tour.tf       Act 9 (config) — walkthrough roles, CRL auto-rebuild + delta, auto-tidy
 vault-cert-fleet.tf     Act 10 (config) — AWS auth, entity/alias, EMPTY group carrying the PKI policy, fleet role
 ec2-cert-fleet.tf       Act 10 (infra)  — ASG + launch template + ALB, IAM instance profile Vault trusts
+vault-namespaces.tf     Act 11 (config) — child namespace per team: KV mount, team-admin policy, userpass user
 
 ec2-mysql-agent.tf      Act 4 (infra) — Windows MariaDB + Vault Agent
 ec2-web-agentless.tf    Act 5 (infra) — Ubuntu/nginx, cert rotated by a systemd timer
@@ -335,6 +337,30 @@ that restart loop is the retry, and it's why "grant" shows up quickly. The
 fleet's PKI role uses `no_store`, so its 30-second certs don't pile up in
 storage. Like Act 5, the VMs need outbound internet to reach HCP Vault (they get
 public IPs in the default VPC). Bootstrap log: `/var/log/act10-bootstrap.log`.
+
+## Act 11 — namespaces: a Vault per team
+
+`enable_namespaces` (default `false`). Vault config only, no AWS resources. Needs
+Vault Enterprise or HCP Vault Dedicated.
+
+Creates one child namespace per entry in `namespace_teams` (default `dev`,
+`cyber`), under the provider's namespace, named `<customer_name>-<team>`. On HCP
+that's `admin/<customer>-dev` and `admin/<customer>-cyber`. Every namespace gets
+the same layout on purpose:
+
+- a KV-v2 mount at `secret/` with `secret/app/config` naming its owning team
+- a `team-admin` policy with full control of `secret/` and nothing else
+- a `userpass/` auth mount with user `<team>-user`, password `demo_password`
+  (the same one as Act 1)
+
+The demo moment: the admin token sees both namespaces; a token from one team's
+namespace reads its own secret, then gets permission denied on the identical path
+in the sibling namespace. The `namespaces_demo` output prints the full paths and
+the exact commands.
+
+Terraform creates resources inside a namespace with `namespace = vault_namespace.team[...].path_fq`,
+which is relative to the provider's namespace. The CLI's `-namespace` flag and the UI
+need the full path from root, which `namespaces_demo` prints.
 
 ## Cleanup
 

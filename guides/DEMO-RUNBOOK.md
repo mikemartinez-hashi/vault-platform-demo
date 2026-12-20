@@ -311,6 +311,36 @@ was added); a login error means the AWS auth role/IAM role binding is off.
 
 ---
 
+## Act 11 — Namespaces: a Vault per team (~5 min) — `enable_namespaces` (default OFF)
+
+Vault config only, no infrastructure; the apply takes seconds. Needs Enterprise or
+HCP Vault Dedicated. `terraform output namespaces_demo` has the full paths and the
+exact commands. Below, `admin/<customer>-dev` and `admin/<customer>-cyber` are the
+defaults on HCP.
+
+1. **Vault UI → namespace picker.** Show `<customer>-dev` and `<customer>-cyber`
+   under `admin`. "Each team gets its own Vault: its own secrets, logins and
+   policies. The platform team runs one cluster."
+2. **Switch to `<customer>-dev` → Secrets.** A `secret/` mount. Switch to
+   `<customer>-cyber`: also `secret/`, same path, no collision. Open
+   `app/config` in each; the `owner` field names the team.
+3. **Access → Auth methods** in either namespace: its own `userpass/`, with
+   `<team>-user`. **Policies:** `team-admin`, scoped to that namespace's `secret/`.
+4. **CLI, isolation moment** (login prompts for `demo_password`):
+   ```bash
+   A_TOKEN=$(vault login -token-only -namespace=admin/<customer>-dev -method=userpass username=dev-user)
+   VAULT_TOKEN=$A_TOKEN vault kv get -namespace=admin/<customer>-dev   -mount=secret app/config   # works
+   VAULT_TOKEN=$A_TOKEN vault kv get -namespace=admin/<customer>-cyber -mount=secret app/config   # permission denied
+   ```
+5. **Platform view** (admin token): `vault namespace list` shows both. "The
+   platform team can still see and govern every namespace from the parent."
+
+**Land it:** "One cluster to run, but every team works in its own isolated space:
+the same path in two namespaces is two different secrets, and a token from one
+can't reach the other."
+
+---
+
 ## Teardown
 
 **`terraform destroy` on its own will fail if any dynamic DB lease is still
@@ -359,9 +389,9 @@ step 1 every time — it's a no-op when there's nothing to revoke.
 
 ## Deliberately NOT in this demo (say so if asked)
 
-- **Namespaces, DR/Performance Replication, Transit, Radar** — POC / deep-dive.
-  (Act 10 deliberately leaves out the DDR's root namespace, KMS-backed root key and
-  control group for the same reason.)
+- **DR/Performance Replication, Transit, Radar** — POC / deep-dive. Namespaces
+  are Act 11 (optional). (Act 10 deliberately leaves out the DDR's root namespace,
+  KMS-backed root key and control group, which aren't needed for its story.)
 - **Windows IIS / Tomcat cert-store injection** — same agent, different hook;
   covered in the standalone PKI lifecycle demo if they want the full platform matrix.
   (Act 5 shows the agentless pattern on Linux/nginx; the Windows equivalent is the

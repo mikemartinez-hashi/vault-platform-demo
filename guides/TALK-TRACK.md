@@ -38,6 +38,7 @@ you go. It is what makes ten features read as one platform.
 | 8   | AD password rotation (LDAP engine)          | `enable_ldap`               | off     | 6 min     |
 | 9   | Internal PKI walkthrough, UI only           | `enable_pki_tour`           | on      | 8 min     |
 | 10  | Certificates that renew themselves (fleet)  | `enable_cert_fleet`         | off     | 8 min     |
+| 11  | Namespaces: a Vault per team                | `enable_namespaces`         | off     | 5 min     |
 
 Suggested runs:
 
@@ -88,6 +89,7 @@ export VAULT_NAMESPACE="admin"
 | AWS auth mount (Act 10)           | `aws_${CUSTOMER}`                                    |
 | Fleet entity / group / policy (10)| `fleet-app-${CUSTOMER}`                              |
 | Fleet PKI role (Act 10)           | `fleet-${CUSTOMER}`                                  |
+| Namespaces (Act 11)               | `admin/${CUSTOMER}-dev`, `admin/${CUSTOMER}-cyber`; each has `secret/`, `team-admin`, `userpass/` user `<team>-user` |
 
 Grab the live values before the call:
 
@@ -98,6 +100,7 @@ terraform output -raw db_host
 terraform output -raw mysql_instance_id
 terraform output pki_tour             # Act 9
 terraform output -raw fleet_app_url   # Act 10
+terraform output namespaces_demo      # Act 11
 ```
 
 ---
@@ -885,6 +888,71 @@ on its own."
 **If it doesn't appear:** SSM to a VM and run `sudo journalctl -u vault-agent -n 30`.
 A 403 means the group change hasn't landed (or the wrong entity was added); a login
 error means the AWS auth role or IAM role binding is off.
+
+---
+
+## Act 11 — Namespaces: a Vault per team (5 min) — `enable_namespaces` (default off)
+
+Vault config only, no infrastructure. Needs Vault Enterprise or HCP Vault
+Dedicated. `terraform output namespaces_demo` has the full paths and the exact
+commands. On HCP the namespaces sit under `admin`.
+
+### What this act presents
+
+- **The problem.** Once more than one team uses Vault, each wants its own space:
+  its own secrets, logins and policies, without seeing anyone else's. Separate
+  clusters per team multiply the operating work.
+- **How Vault handles it.** A namespace is an isolated environment inside one
+  cluster, with its own secrets engines, auth methods, policies, entities, groups
+  and tokens. Teams manage their own; the platform team runs the cluster.
+- **Under the hood.** Paths inside a namespace are relative to it, so two teams can
+  both have `secret/app/config` without colliding. A token is issued in a
+  namespace and its policies apply there, so a team's token can't read a sibling
+  namespace.
+- **Why it matters.** Delegated administration and tenant isolation on one
+  platform, instead of a cluster per team.
+- **Not shown.** Sharing a policy across namespaces (group policy application),
+  cross-namespace access, and namespace quotas.
+
+**Confirm the driver:** "How many teams would use Vault, and do they need to manage
+their own secrets and access without seeing each other's?"
+
+### Show it's set up (UI)
+
+1. **Namespace picker** → show **`${CUSTOMER}-dev`** and **`${CUSTOMER}-cyber`**
+   under `admin`.
+2. Switch to **`${CUSTOMER}-dev`** → **Secrets** → **`secret/`** → **`app/config`**.
+   The `owner` field says `dev`.
+3. Switch to **`${CUSTOMER}-cyber`** → **Secrets** → **`secret/`** →
+   **`app/config`**. Same path, different secret, `owner` is `cyber`. "Same path,
+   two namespaces, two secrets. No naming convention needed to keep them apart."
+4. In either namespace, **Access** → **Auth methods** → **`userpass/`** (its own
+   login, with `<team>-user`), then **Policies** → **`team-admin`**: full control
+   of `secret/`, nothing else.
+
+### Generate it live (CLI)
+
+```bash
+# Platform view: the admin token sees every child namespace
+vault namespace list
+
+# Log in as the dev team, inside the dev namespace (prompts for demo_password)
+A_TOKEN=$(vault login -token-only -namespace=admin/${CUSTOMER}-dev \
+  -method=userpass username=dev-user)
+
+# Its own secret: works
+VAULT_TOKEN=$A_TOKEN vault kv get -namespace=admin/${CUSTOMER}-dev -mount=secret app/config
+
+# Same path in the sibling namespace, same token: permission denied
+VAULT_TOKEN=$A_TOKEN vault kv get -namespace=admin/${CUSTOMER}-cyber -mount=secret app/config
+```
+
+On self-managed Vault Enterprise with no parent namespace, drop the `admin/`
+prefix.
+
+**Land it:** "One cluster to run, but every team works in its own isolated space.
+The same path in two namespaces is two different secrets, and a token from one
+can't reach the other."
 
 ---
 
